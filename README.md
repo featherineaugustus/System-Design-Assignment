@@ -1,127 +1,69 @@
-# Lightweight LLM Evaluation Harness
+# System Design Assignment
+
+| File | Contents |
+|---|---|
+| `PartA.docx` | Design of an on-premises RAG system |
+| `eval.py`, `test_eval.py`, `test.jsonl`, `PartB.ipynb` | Part B: lightweight LLM evaluation harness |
+| `PartC.docx` | Diagnosing irrelevant answers |
+
+# Part B: Lightweight LLM Evaluation Harness
 
 ## What this does
-This is a simple CLI tool that evaluates a mock LLM endpoint against a JSONL test file.
+A CLI tool that runs each case in a JSONL file against a mock model endpoint, scores the answer and prints a JSON report.
 
-It:
-- reads test cases from a `.jsonl` file
-- sends each input to a mock model endpoint
-- compares the model response against the expected answer
-- reports pass rate and failed cases
-- handles basic errors gracefully
+## How to run
+Python 3.8 or later. No packages to install.
 
-## File structure
-- `eval.py` — main evaluation script
-- `test.jsonl` — sample test cases
+```bash
+python eval.py test.jsonl
+python eval.py test.jsonl --scorer contains --output report.json
+python -m unittest -v
+```
 
-
+The exit code is 0 when the run completes, even if tests fail, and 2 if the file cannot be read or has no valid cases.
 
 ## Input format
-The input file should be in JSONL format, with one test case per line.
-
-Example:
+One JSON object per line. `id`, `input` and `expected` must all be strings, and each `id` unique.
 
 ```json
 {"id": "q1", "input": "What is the leave policy?", "expected": "14 days annual leave"}
-{"id": "q2", "input": "Who approves travel claims?", "expected": "Direct manager"}
 ```
 
-Each line must contain:
+## Scoring
 
-- id — unique test case id
-- input — prompt/question sent to the model
-- expected — expected answer
+| Scorer | Passes when | Strength | Weakness |
+|---|---|---|---|
+| `exact` (default) | Text matches, ignoring case and extra spaces | Predictable, no false passes from extra text | Rejects correct answers worded differently |
+| `contains` | The expected words appear in order, as whole words | Allows fuller answers | Also passes "not 14 days" |
+| `f1` | Word overlap (token F1) is at least 0.8 | Tolerates punctuation and small wording changes | A high overlap can still have the wrong number or a "not" |
 
+`exact` is the default because a false pass is worse than a false failure that someone can review. None of these judge meaning.
 
-## How to run
+On `test.jsonl`: `exact` passes 4/10, `contains` 5/10, `f1` 4/10. The sample includes cases that are meant to fail.
 
-Run from terminal:
-```bash
-python eval.py test.jsonl
-```
+## Report
+- `pass_rate`: passed / valid cases. Endpoint errors count as not passed.
+- `failures`: each with a reason
+- `malformed_lines`: line number and reason; the rest of the file still runs
+- `anomalies`: empty inputs, expected answers or responses, and the same input with different expected answers
 
-## How scoring works
+## Errors
+- A failing endpoint call is tried 3 times, with a short, growing wait, then reported as a failure.
+- There is **no timeout**. A real HTTP client should set one.
 
-This version uses exact match scoring. A test passes if:
-- predicted answer == expected answer
-- comparison ignores case differences
-- leading/trailing spaces are ignored
+## Mock endpoint
+- input contains "leave": "14 days annual leave"
+- otherwise, contains "travel": "Direct manager"
+- otherwise: "Unknown"
 
-Example:
-- "Direct manager" vs "direct manager " → pass
-- "14 days" vs "14 days annual leave" → fail
+To test another model, pass a function that takes a prompt and returns text: `evaluate(path, model=my_function)`.
 
-This is simple and easy to explain, though stricter than real-world evaluation.
-
-Example output
-```bash
-Pass rate: 4/10 = 0.40
-Failures:
-[{'expected': '15 days annual leave',
-  'id': 'q3',
-  'input': 'What is the leave policy?',
-  'prediction': '14 days annual leave'},
- {'expected': 'HR manager',
-  'id': 'q4',
-  'input': 'Who approves travel claims?',
-  'prediction': 'Direct manager'},
- {'expected': 'Formal attire',
-  'id': 'q5',
-  'input': 'What is the dress code?',
-  'prediction': 'Unknown'},
- {'expected': 'Performance based bonus',
-  'id': 'q6',
-  'input': 'Tell me about bonuses',
-  'prediction': 'Unknown'},
- {'expected': '14 days',
-  'id': 'q7',
-  'input': 'What is the leave policy?',
-  'prediction': '14 days annual leave'},
- {'expected': '',
-  'id': 'q9',
-  'input': 'Random question',
-  'prediction': 'Unknown'}]
-```
-
-
-## Mock endpoint behavior
-
-The script uses a simple mock endpoint instead of a real LLM.
-
-Current behavior:
-- if input contains "leave" → returns "14 days annual leave"
-- if input contains "travel" → returns "Direct manager"
-- otherwise → returns "Unknown"
-
-This keeps the evaluation harness easy to run without external dependencies.
-
-
-## Why this design
-
-I chose a CLI tool because it is the fastest and simplest way to satisfy the requirement.
-
-It is easy to:
-- run locally
-- test quickly
-- extend later
-
-The same evaluation logic could later be wrapped into a small API service if needed.
-
-
+## Why a CLI
+It is quick to run and test, has no dependencies, and the `evaluate` function can later be wrapped in a service.
 
 ## What I would add with more time
-
-With more time, I would add:
-
-- semantic scoring instead of only exact match
-- token-level F1 or similarity-based evaluation
-- support for real model/API endpoints
-- better reporting in JSON or CSV
-- configurable pass thresholds
-- more unit tests
-- logging and retry logic for endpoint failures
-
-
-## Notes
-- This implementation is intentionally minimal and interview-friendly.
-- It focuses on clarity, correctness, and meeting the stated requirements.
+- semantic or judged scoring
+- a real API endpoint, with timeouts
+- concurrent calls and latency measurement
+- a pass-rate threshold for use in CI
+- logging and CSV output
