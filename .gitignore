@@ -1,1 +1,4 @@
 Deployment Team Take Home Assignement 202604.docx
+__pycache__/
+.ipynb_checkpoints/
+report.json
